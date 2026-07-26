@@ -2,6 +2,16 @@
 
 Service for downloading files from remote API and analyzing digit frequencies.
 
+## Added Live Demo
+
+The project is deployed on Render's free tier and available at:
+
+**Live URL**: [https://download-manager-fcn9.onrender.com](https://download-manager-fcn9.onrender.com)
+
+**API Documentation**: [https://download-manager-fcn9.onrender.com/docs](https://download-manager-fcn9.onrender.com/docs)
+
+> On Render's free tier, the service may "sleep" after 15 minutes of inactivity. The first request after a period of inactivity may take 15-30 seconds to wake up.
+
 ## Features
 
 - Download files from remote server with progress tracking (SSE)
