@@ -13,7 +13,16 @@ from datetime import datetime
 from pathlib import Path
 from threading import Lock
 
-app = FastAPI()
+app = FastAPI(title="File Download & Analytics Service",
+            description="""
+Service for downloading files from remote API and analyzing digit frequencies.
+            
+**Features**:
+- Download files from remote server with progress tracking
+- List downloaded files with pagination
+- Calculate digit frequency statistics for selected or all files
+- Real-time progress updates via Server-Sent Events (SSE)""")
+
 client = AsyncClient(base_url='http://91.199.149.128:18001', timeout=30.0)
 
 # to create downloaded files folder near script
@@ -44,7 +53,7 @@ notify_condition = asyncio.Condition()
 download_task = None
 is_downloading = False
 
-# server-sent events generator for progress updates
+# server-sent events generator for downloading progress updates
 async def event_generator():
     # uses: latest_message, notify_condition - sse progress updates
     global latest_message
@@ -59,8 +68,16 @@ async def event_generator():
     except asyncio.CancelledError:
         pass
 
-@app.get('/download_info_stream')
-def get_stream():
+@app.get('/download_info_stream', tags=["stream"])
+def get_event_stream():
+    """
+    Server-Sent Events (SSE) endpoint for download progress.
+        
+    Streams real-time progress updates during file download.
+    Each event contains a status message.
+        
+    Example event: `Received 5 file names. Downloaded 3/5`
+    """
     return StreamingResponse(event_generator(), media_type='text/event-stream')
 
 def retry_timeout_decorator(func):
@@ -167,8 +184,20 @@ async def download_all_files():
                 await notify_client(f"Error extracting files: {ex}")
                 continue
 
-@app.post('/download')
+@app.post('/download', tags=["download"])
 async def start_download():
+    """
+    Start the file download process.
+    
+    Initiates background download of all files from remote API.
+    Progress can be tracked via /download_info_stream endpoint.
+    
+    Returns:
+    - status: "started" if successful
+    
+    Errors:
+    - 409 Conflict: Download already in progress
+    """
     # uses: is_downloading, download_task - start background download task
     global download_task, is_downloading
     
@@ -188,8 +217,19 @@ def set_is_downloading_false():
     global is_downloading
     is_downloading = False
 
-@app.delete('/download')
+@app.delete('/download', tags=["download"])
 async def cancel_download():
+    """
+    Cancel the ongoing download process.
+    
+    Stops the background download task if one is running.
+    
+    Returns:
+    - status: "cancelled" if successful
+    
+    Errors:
+    - 404 Not Found: No active download to cancel
+    """
     # uses: download_task, is_downloading, notify_client - cancel ongoing download
     global download_task, is_downloading
     
@@ -202,8 +242,21 @@ async def cancel_download():
     
     return {"status": "cancelled"}
 
-@app.get('/file_list')
+@app.get('/file_list', tags=["files"])
 def get_file_list(page: int = 1):
+    """
+    Get paginated list of downloaded files.
+    
+    Parameters:
+    - page: Page number (starts from 1, default: 1)
+    
+    Returns:
+    - files: List of [filename, download_time] tuples
+    - total: Total number of files
+    - page: Current page number
+    - per_page: Number of items per page (10)
+    - total_pages: Total number of pages
+    """
     # uses: files, files_lock - read file catalog with pagination
 
     # sort by time
@@ -248,11 +301,30 @@ def count(filename: str)->list[int]:
         counted_files[filename] = file_count
     return file_count
 
-@app.post('/calculate')
+@app.post('/calculate', tags=["files"])
 def make_calculations(
     file_list: list[str] = Body(...),
     all_files: bool = Body(False)
 ):
+    """
+    Calculate digit frequency statistics for files.
+    
+    Parameters:
+    - file_list: List of filenames to analyze (required if all_files=False)
+    - all_files: If True, analyze all downloaded files
+    
+    Returns:
+    - For each file: dict with filename as key, digit frequency array as value
+    - total: Combined statistics for all analyzed files
+    
+    Example:
+    ```json
+    {
+        "file1.txt": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
+        "file2.txt": [5, 6, 7, 8, 9, 1, 2, 3, 4, 0],
+        "total": [6, 8, 10, 12, 14, 7, 9, 11, 13, 10]
+    }
+    """
     # uses: files, files_lock, counted_files, DOWNLOAD_DIR - calculate statistics
     res = {}
     full_count = [0] * 10
