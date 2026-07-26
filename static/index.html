@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Download Manager</title>
+</head>
+<body>
+    <h1>File Download Manager</h1>
+    <a href="/static/calculations.html">Page of downloaded files and calculations</a>
+    
+    <div>
+        <button id="startBtn">▶ Start Download</button>
+        <button id="stopBtn" disabled>⏹ Stop</button>
+    </div>
+    
+    <div id="status" style="margin-top: 20px;">
+        <strong>Status:</strong> <span id="statusText">Idle</span>
+    </div>
+    
+    <div id="timeDisplay" style="margin-top: 10px; display: none;">
+        <strong>Start time (NST):</strong> <span id="startTime"></span>
+    </div>
+    
+    <div id="errorDisplay" style="margin-top: 10px; color: red; display: none;">
+        <strong>Error:</strong> <span id="errorText"></span>
+    </div>
+
+    <script>
+        // --- Elements ---
+        const startBtn = document.getElementById('startBtn');
+        const stopBtn = document.getElementById('stopBtn');
+        const statusText = document.getElementById('statusText');
+        const startTime = document.getElementById('startTime');
+        const timeDisplay = document.getElementById('timeDisplay');
+        const errorDisplay = document.getElementById('errorDisplay');
+        const errorText = document.getElementById('errorText');
+
+        let isDownloading = false;
+        let eventSource = null;
+
+        // --- Helper functions ---
+        function getNovosibirskTime() {
+            return new Date().toLocaleString('en-US', {
+                timeZone: 'Asia/Novosibirsk'
+            });
+        }
+
+        function showError(message) {
+            errorText.textContent = message;
+            errorDisplay.style.display = 'block';
+            setTimeout(() => {
+                errorDisplay.style.display = 'none';
+            }, 5000);
+        }
+
+        function updateStatus(message) {
+            statusText.textContent = message;
+        }
+
+        // --- SSE ---
+        function connectSSE() {
+            if (eventSource) {
+                eventSource.close();
+            }
+            
+            eventSource = new EventSource('/download_info_stream');
+            
+            eventSource.onmessage = function(event) {
+                const message = event.data;
+                updateStatus(message);
+                
+                if (message.includes('All files downloaded successfully')) {
+                    isDownloading = false;
+                    startBtn.disabled = false;
+                    stopBtn.disabled = true;
+                }
+                
+                if (message.includes('Download cancelled')) {
+                    isDownloading = false;
+                    startBtn.disabled = false;
+                    stopBtn.disabled = true;
+                }
+                
+                if (message.includes('Error')) {
+                    showError(message);
+                }
+            };
+            
+            eventSource.onerror = function() {
+                console.log('SSE connection lost, reconnecting...');
+            };
+        }
+
+        // --- API calls ---
+        async function startDownload() {
+            try {
+                const response = await fetch('/download', {
+                    method: 'POST'
+                });
+                
+                if (response.status === 409) {
+                    const data = await response.json();
+                    showError(data.detail || 'Download already in progress');
+                    return;
+                }
+                
+                if (!response.ok) {
+                    const data = await response.json();
+                    showError(data.detail || 'Failed to start download');
+                    return;
+                }
+                
+                isDownloading = true;
+                startBtn.disabled = true;
+                stopBtn.disabled = false;
+                
+                // Show start time
+                timeDisplay.style.display = 'block';
+                startTime.textContent = getNovosibirskTime();
+                updateStatus('Starting...');
+                
+            } catch (error) {
+                showError('Connection error: ' + error.message);
+            }
+        }
+
+        async function stopDownload() {
+            try {
+                const response = await fetch('/download', {
+                    method: 'DELETE'
+                });
+                
+                if (response.status === 404) {
+                    showError('No active download found');
+                    return;
+                }
+                
+                if (!response.ok) {
+                    const data = await response.json();
+                    showError(data.detail || 'Failed to stop download');
+                    return;
+                }
+                
+                isDownloading = false;
+                startBtn.disabled = false;
+                stopBtn.disabled = true;
+                updateStatus('Stopped by user');
+                
+            } catch (error) {
+                showError('Connection error: ' + error.message);
+            }
+        }
+
+        // --- Event handlers ---
+        startBtn.addEventListener('click', startDownload);
+        stopBtn.addEventListener('click', stopDownload);
+
+        // --- Initialization ---
+        connectSSE();
+        updateStatus('Ready');
+    </script>
+</body>
+</html>

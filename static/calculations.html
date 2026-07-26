@@ -1,0 +1,378 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>File Manager</title>
+    <style>
+        body { font-family: Arial, sans-serif; margin: 20px; }
+        .container { display: flex; gap: 40px; }
+        .file-list { flex: 1; }
+        .results { flex: 1; }
+        .file-item { 
+            padding: 8px; 
+            margin: 4px 0; 
+            cursor: pointer; 
+            border: 1px solid #ddd; 
+            border-radius: 4px;
+        }
+        .file-item.selected { 
+            background-color: #007bff; 
+            color: white; 
+        }
+        .pagination { margin: 20px 0; }
+        .pagination button { 
+            padding: 5px 15px; 
+            margin: 0 5px; 
+            cursor: pointer; 
+        }
+        .pagination button:disabled { 
+            opacity: 0.5; 
+            cursor: not-allowed; 
+        }
+        .btn { 
+            padding: 8px 20px; 
+            margin: 10px 0; 
+            cursor: pointer; 
+            background: #28a745; 
+            color: white; 
+            border: none; 
+            border-radius: 4px;
+        }
+        .btn:disabled { 
+            opacity: 0.5; 
+            cursor: not-allowed; 
+        }
+        .stats-table {
+            border-collapse: collapse;
+            width: 100%;
+            margin-top: 10px;
+        }
+        .stats-table th, .stats-table td {
+            border: 1px solid #ddd;
+            padding: 8px;
+            text-align: center;
+        }
+        .stats-table th {
+            background-color: #f2f2f2;
+        }
+        .file-stats {
+            margin-top: 20px;
+            border-top: 1px solid #ddd;
+            padding-top: 20px;
+        }
+        .file-stats h4 {
+            margin: 10px 0 5px 0;
+        }
+        .file-stats table {
+            margin-bottom: 15px;
+        }
+        #selectedCount {
+            margin-left: 10px;
+            color: #666;
+            font-size: 14px;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="file-list">
+            <h2>Downloaded Files</h2>
+            
+            <div>
+                <button id="selectAllPageBtn" class="btn" style="background: #6c757d;">Select Page</button>
+                <button id="selectAllBtn" class="btn" style="background: #6c757d;">Select All</button>
+                <button id="clearBtn" class="btn" style="background: #6c757d;">Clear</button>
+                <button id="calculateBtn" class="btn" disabled>Calculate</button>
+                <span id="selectedCount">Selected: 0</span>
+            </div>
+            
+            <div id="fileList"></div>
+            
+            <div class="pagination">
+                <button id="prevPage" disabled>◀ Previous</button>
+                <span id="pageInfo">Page 1</span>
+                <button id="nextPage">Next ▶</button>
+            </div>
+        </div>
+        
+        <div class="results" id="resultsContainer">
+            <h2>Results</h2>
+            <div id="resultsContent">
+                <p style="color: #999;">Select files and click Calculate</p>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // State
+        let currentPage = 1;
+        let totalPages = 1;
+        let selectedFiles = new Set();
+        let allFiles = [];
+        let selectedAll = false;  // Flag for "select all"
+
+        // DOM elements
+        const fileListEl = document.getElementById('fileList');
+        const prevBtn = document.getElementById('prevPage');
+        const nextBtn = document.getElementById('nextPage');
+        const pageInfo = document.getElementById('pageInfo');
+        const calculateBtn = document.getElementById('calculateBtn');
+        const selectAllPageBtn = document.getElementById('selectAllPageBtn');
+        const selectAllBtn = document.getElementById('selectAllBtn');
+        const clearBtn = document.getElementById('clearBtn');
+        const resultsContent = document.getElementById('resultsContent');
+        const selectedCount = document.getElementById('selectedCount');
+
+        // Load files
+        async function loadFiles(page) {
+            try {
+                const response = await fetch(`/file_list?page=${page}`);
+                const data = await response.json();
+                
+                if (Array.isArray(data)) {
+                    allFiles = data;
+                    totalPages = Math.ceil(allFiles.length / 10) || 1;
+                } else {
+                    allFiles = data.files || [];
+                    totalPages = data.total_pages || 1;
+                }
+                
+                currentPage = page;
+                renderFiles();
+                updatePagination();
+                updateSelectedCount();
+            } catch (error) {
+                console.error('Error loading files:', error);
+                fileListEl.innerHTML = '<p style="color: red;">Error loading files</p>';
+            }
+        }
+
+        // Render files
+        function renderFiles() {
+            if (!allFiles.length) {
+                fileListEl.innerHTML = '<p style="color: #999;">No files downloaded yet</p>';
+                return;
+            }
+            
+            let html = '';
+            allFiles.forEach(file => {
+                const name = Array.isArray(file) ? file[0] : file.name;
+                const time = Array.isArray(file) ? file[1] : file.downloaded_at;
+                
+                // If "select all" mode is enabled - all files appear selected
+                const isSelected = selectedAll || selectedFiles.has(name);
+                const timeStr = time ? new Date(time).toLocaleString('en-US') : '';
+                
+                html += `
+                    <div class="file-item ${isSelected ? 'selected' : ''}" 
+                         onclick="toggleFile('${name}')">
+                        <strong>${name}</strong> - <span style="color: #666;">${timeStr}</span>
+                    </div>
+                `;
+            });
+            
+            fileListEl.innerHTML = html;
+            updateCalculateButton();
+            updateSelectedCount();
+        }
+
+        // Toggle file selection
+        function toggleFile(filename) {
+            // If "select all" mode is enabled - clear the flag on click
+            if (selectedAll) {
+                selectedAll = false;
+                selectedFiles.clear();
+                // Add all files except the one clicked
+                allFiles.forEach(file => {
+                    const name = Array.isArray(file) ? file[0] : file.name;
+                    if (name !== filename) {
+                        selectedFiles.add(name);
+                    }
+                });
+            } else {
+                if (selectedFiles.has(filename)) {
+                    selectedFiles.delete(filename);
+                } else {
+                    selectedFiles.add(filename);
+                }
+            }
+            renderFiles();
+        }
+
+        // Select all on current page
+        function selectAllOnPage() {
+            if (selectedAll) {
+                // If all are selected, deselect the current page
+                allFiles.forEach(file => {
+                    const name = Array.isArray(file) ? file[0] : file.name;
+                    selectedFiles.delete(name);
+                });
+                // If no files remain selected, clear the flag
+                if (selectedFiles.size === 0) {
+                    selectedAll = false;
+                }
+            } else {
+                allFiles.forEach(file => {
+                    const name = Array.isArray(file) ? file[0] : file.name;
+                    selectedFiles.add(name);
+                });
+            }
+            renderFiles();
+        }
+
+        // Select ALL files
+        function selectAll() {
+            if (selectedAll) {
+                // If already selected all, clear selection
+                selectedAll = false;
+                selectedFiles.clear();
+            } else {
+                // Select all
+                selectedAll = true;
+                selectedFiles.clear();
+            }
+            renderFiles();
+        }
+
+        // Clear selection
+        function clearSelection() {
+            selectedAll = false;
+            selectedFiles.clear();
+            renderFiles();
+        }
+
+        // Update pagination buttons
+        function updatePagination() {
+            pageInfo.textContent = `Page ${currentPage} of ${totalPages}`;
+            prevBtn.disabled = currentPage <= 1;
+            nextBtn.disabled = currentPage >= totalPages;
+        }
+
+        // Update calculate button
+        function updateCalculateButton() {
+            const hasSelection = selectedAll || selectedFiles.size > 0;
+            calculateBtn.disabled = !hasSelection;
+            if (selectedAll) {
+                calculateBtn.textContent = 'Calculate All Files';
+            } else {
+                calculateBtn.textContent = 'Calculate';
+            }
+        }
+
+        // Update selected count
+        function updateSelectedCount() {
+            if (selectedAll) {
+                selectedCount.textContent = 'Selected: ALL FILES';
+            } else {
+                selectedCount.textContent = `Selected: ${selectedFiles.size}`;
+            }
+        }
+
+        // Calculate
+        async function calculate() {
+            if (!selectedAll && selectedFiles.size === 0) return;
+            
+            calculateBtn.disabled = true;
+            calculateBtn.textContent = 'Calculating...';
+            
+            try {
+                let body;
+                if (selectedAll) {
+                    // If "all files" mode is selected - send object with flag
+                    body = JSON.stringify({ file_list: [], all_files: true });
+                } else {
+                    // Otherwise send object with file_list field
+                    const filenames = Array.from(selectedFiles);
+                    body = JSON.stringify({ file_list: filenames });
+                }
+                
+                response = await fetch('/calculate', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: body
+                    });
+                
+                const data = await response.json();
+                displayResults(data);
+            } catch (error) {
+                console.error('Error calculating:', error);
+                resultsContent.innerHTML = '<p style="color: red;">Error calculating</p>';
+            } finally {
+                calculateBtn.disabled = false;
+                updateCalculateButton();
+            }
+        }
+
+        // Display results
+        function displayResults(data) {
+            if (!data || !data.total) {
+                resultsContent.innerHTML = '<p style="color: #999;">No data to display</p>';
+                return;
+            }
+            
+            const totalStats = data.total;
+            
+            let html = '<h3>Total Statistics</h3>';
+            html += '<table class="stats-table">';
+            html += '<tr><th>Digit</th>';
+            for (let i = 0; i <= 9; i++) {
+                html += `<th>${i}</th>`;
+            }
+            html += '</tr>';
+            
+            html += '<tr><td><strong>Count</strong></td>';
+            for (let i = 0; i <= 9; i++) {
+                const count = Array.isArray(totalStats) ? (totalStats[i] || 0) : (totalStats[i] || 0);
+                html += `<td>${count}</td>`;
+            }
+            html += '</tr></table>';
+            
+            html += '<h3>Per File Statistics</h3>';
+            
+            const fileEntries = Object.entries(data).filter(([key]) => key !== 'total');
+            
+            if (fileEntries.length === 0) {
+                html += '<p style="color: #999;">No file statistics available</p>';
+            } else {
+                for (const [filename, stats] of fileEntries) {
+                    html += `<div class="file-stats">`;
+                    html += `<h4>📄 ${filename}</h4>`;
+                    html += '<table class="stats-table">';
+                    html += '<tr><th>Digit</th>';
+                    for (let i = 0; i <= 9; i++) {
+                        html += `<th>${i}</th>`;
+                    }
+                    html += '</tr>';
+                    html += '<tr><td><strong>Count</strong></td>';
+                    
+                    for (let i = 0; i <= 9; i++) {
+                        const count = Array.isArray(stats) ? (stats[i] || 0) : (stats[i] || 0);
+                        html += `<td>${count}</td>`;
+                    }
+                    html += '</tr></table>';
+                    html += '</div>';
+                }
+            }
+            
+            resultsContent.innerHTML = html;
+        }
+
+        // Event listeners
+        prevBtn.addEventListener('click', () => {
+            if (currentPage > 1) loadFiles(currentPage - 1);
+        });
+        
+        nextBtn.addEventListener('click', () => {
+            if (currentPage < totalPages) loadFiles(currentPage + 1);
+        });
+        
+        calculateBtn.addEventListener('click', calculate);
+        selectAllPageBtn.addEventListener('click', selectAllOnPage);
+        selectAllBtn.addEventListener('click', selectAll);
+        clearBtn.addEventListener('click', clearSelection);
+
+        // Load initial page
+        loadFiles(1);
+    </script>
+</body>
+</html>
